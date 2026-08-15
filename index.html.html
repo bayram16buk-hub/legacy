@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Legacy — prototip v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --kagit:#efe9dd; --kart:#fbf8f2; --cizgi:#ded4c2;
+    --metin:#453f36; --soluk:#8b8172; --mavi:#6f8fd0; --altin:#d9a441;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:18px 12px 40px; background:var(--kagit); color:var(--metin);
+    font-family:"Baloo 2", ui-rounded, "Segoe UI", system-ui, sans-serif;
+    display:flex; flex-direction:column; align-items:center;
+  }
+  .sahne{width:100%; max-width:760px}
+  h1{font-size:20px; margin:0 0 2px}
+  .altbaslik{margin:0 0 14px; color:var(--soluk); font-size:14px}
+  .durum{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px}
+  .rozet{background:var(--kart); border:1px solid var(--cizgi); border-radius:12px; padding:6px 12px; font-size:14px; line-height:1.1}
+  .rozet span{color:var(--soluk); font-size:12px; display:block}
+  .rozet b{font-size:16px; font-weight:700}
+  .oyunkutu{position:relative}
+  #oyun{width:100%; display:block; border-radius:16px; border:1px solid var(--cizgi); background:var(--kart)}
+  .bitti{position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    flex-direction:column; gap:12px; background:rgba(239,233,221,.93); border-radius:16px; text-align:center; padding:20px}
+  .bitti.acik{display:flex}
+  .bitti p{margin:0; font-size:18px}
+  .panel{display:flex; flex-wrap:wrap; gap:8px; margin-top:12px}
+  button{font-family:inherit; font-size:14px; font-weight:600; color:var(--metin); background:var(--kart);
+    border:1px solid var(--cizgi); border-radius:12px; padding:10px 14px; cursor:pointer;
+    transition:transform .08s ease, background .15s ease; min-height:44px}
+  button:hover:not(:disabled){background:#fff; transform:translateY(-1px)}
+  button:focus-visible{outline:2px solid var(--mavi); outline-offset:2px}
+  button:disabled{opacity:.45; cursor:default}
+  button small{display:block; font-weight:500; font-size:12px; color:var(--soluk)}
+  #ilerle{background:#f3e7cd; border-color:#e2cd9f}
+  #ses{margin-left:auto}
+  .not{margin-top:16px; font-size:13px; color:var(--soluk); line-height:1.5}
+  code{background:var(--kart); border:1px solid var(--cizgi); border-radius:6px; padding:1px 5px; font-size:12px}
+  @media (prefers-reduced-motion: reduce){button{transition:none}}
+</style>
+</head>
+<body>
+<div class="sahne">
+  <h1>Project Legacy — prototip v2</h1>
+  <p class="altbaslik">Çizim, ses ve efektler eklendi. Karakter kendi savaşıyor; sen altını yönetiyorsun.</p>
+
+  <div class="durum">
+    <div class="rozet"><span>Bölge</span><b id="d-bolge">Orman</b></div>
+    <div class="rozet"><span>Can</span><b id="d-can">100</b></div>
+    <div class="rozet"><span>Altın</span><b id="d-altin">0</b></div>
+    <div class="rozet"><span>Hasar</span><b id="d-hasar">4</b></div>
+    <div class="rozet"><span>Atış hızı</span><b id="d-hiz">1.0/sn</b></div>
+    <div class="rozet"><span>Öldürme</span><b id="d-kill">0 / 10</b></div>
+  </div>
+
+  <div class="oyunkutu">
+    <canvas id="oyun"></canvas>
+    <div class="bitti" id="bitti">
+      <p id="bitti-yazi">Karakterin düştü.</p>
+      <button id="yeniden">Baştan başla</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <button id="yukselt-hasar">Hasar +2 <small>50 altın</small></button>
+    <button id="yukselt-hiz">Atış hızı +%15 <small>70 altın</small></button>
+    <button id="yukselt-can">Can +30 <small>40 altın</small></button>
+    <button id="ilerle" disabled>Sonraki bölge <small>10 öldürme gerekli</small></button>
+    <button id="ses">Ses açık</button>
+  </div>
+
+  <p class="not">Görseller dosyanın içine gömülü SVG olarak duruyor — indirme yok, internetsiz de çalışır. Kenney paketinden PNG kullanmak istersen kodda <code>SPRITELER</code> bölümündeki adresi <code>"gorseller/okcu.png"</code> ile değiştirmen yeterli.</p>
+</div>
+
+<script>
+// Bazı gömülü önizleme pencereleri oyun kolu erişimini kapatıyor; kütüphane sormasın diye boş cevap veriyoruz.
+try { navigator.getGamepads(); }
+catch (e) { Object.defineProperty(navigator, "getGamepads", { value: () => [], configurable: true }); }
+</script>
+<script src="https://cdn.jsdelivr.net/npm/kaplay@3001/dist/kaplay.js"></script>
+<script>
+(function(){
+  const kutu = document.getElementById("bitti");
+  const yazi = document.getElementById("bitti-yazi");
+
+  if (typeof kaplay === "undefined") {
+    yazi.textContent = "Oyun kütüphanesi yüklenemedi. İnternet bağlantını kontrol edip sayfayı yenile.";
+    document.getElementById("yeniden").style.display = "none";
+    kutu.classList.add("acik");
+    return;
+  }
+
+  /* ============================================================
+     1) SES — tarayıcının kendi ses motoruyla, dosya kullanmadan.
+     (Daha zengini için: cdn'den zzfx eklenip ses() bununla değiştirilebilir)
+     ============================================================ */
+  let ac = null, sesAcik = true;
+  function sesBaslat(){
+    if (!ac) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) ac = new AC(); }
+    if (ac && ac.state === "suspended") ac.resume();
+  }
+  document.addEventListener("pointerdown", sesBaslat, { once:false });
+  document.addEventListener("keydown", sesBaslat, { once:false });
+
+  function ton(frekans, bitisFrekans, sure, tip, seviye){
+    if (!sesAcik || !ac) return;
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+    o.type = tip;
+    o.frequency.setValueAtTime(frekans, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(1, bitisFrekans), t + sure);
+    g.gain.setValueAtTime(seviye, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + sure);
+    o.connect(g); g.connect(ac.destination);
+    o.start(t); o.stop(t + sure);
+  }
+  function gurultu(sure, seviye, filtre){
+    if (!sesAcik || !ac) return;
+    const n = Math.floor(ac.sampleRate * sure);
+    const buf = ac.createBuffer(1, n, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const src = ac.createBufferSource(); src.buffer = buf;
+    const f = ac.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = filtre;
+    const g = ac.createGain(); g.gain.value = seviye;
+    src.connect(f); f.connect(g); g.connect(ac.destination);
+    src.start();
+  }
+  const SES = {
+    at:      () => ton(700, 240, 0.08, "square", 0.05),
+    vurus:   () => gurultu(0.09, 0.10, 1800),
+    olum:    () => { ton(330, 520, 0.10, "triangle", 0.09); setTimeout(()=>ton(520,700,0.09,"triangle",0.07), 70); },
+    hasar:   () => ton(180, 70, 0.20, "sawtooth", 0.09),
+    yukselt: () => { ton(520,520,0.07,"triangle",0.08); setTimeout(()=>ton(660,660,0.07,"triangle",0.08),70); setTimeout(()=>ton(880,880,0.12,"triangle",0.08),140); },
+    bolge:   () => { ton(440,440,0.12,"sine",0.09); setTimeout(()=>ton(660,660,0.22,"sine",0.09),120); },
+  };
+
+  /* ============================================================
+     2) SPRITELER — dosyanın içine gömülü çizimler.
+     Kenney paketine geçerken: svg(...) yerine "gorseller/okcu.png" yaz.
+     ============================================================ */
+  const svg = (ic, g, y) =>
+    "data:image/svg+xml;utf8," + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="'+g+'" height="'+y+'" viewBox="0 0 '+g+' '+y+'">'+ic+'</svg>'
+    );
+
+  const SPRITELER = {
+    okcu: svg(
+      '<rect x="15" y="44" width="7" height="17" rx="3" fill="#4d5c7d"/>' +
+      '<rect x="25" y="44" width="7" height="17" rx="3" fill="#5b6b8f"/>' +
+      '<path d="M12 26h23a5 5 0 0 1 5 5v12a4 4 0 0 1-4 4H11a4 4 0 0 1-4-4V31a5 5 0 0 1 5-5z" fill="#7a9ad8"/>' +
+      '<path d="M12 34h23v4H12z" fill="#6a88c4"/>' +
+      '<circle cx="23" cy="18" r="11" fill="#f2d6bd"/>' +
+      '<path d="M12 18a11 11 0 0 1 22 0h-5a6 6 0 0 0-12 0z" fill="#4d5c7d"/>' +
+      '<circle cx="26" cy="19" r="1.8" fill="#3b3630"/><circle cx="20" cy="19" r="1.8" fill="#3b3630"/>' +
+      '<path d="M40 18q7 13 0 26" stroke="#a37b4e" stroke-width="3.5" fill="none" stroke-linecap="round"/>' +
+      '<path d="M40 18v26" stroke="#e6ddc9" stroke-width="1.5"/>', 48, 64),
+
+    goblin: svg(
+      '<path d="M6 20 0 12l8 2z" fill="#7fa85c"/><path d="M34 20l6-8-8 2z" fill="#7fa85c"/>' +
+      '<rect x="12" y="34" width="6" height="14" rx="3" fill="#6b9150"/>' +
+      '<rect x="22" y="34" width="6" height="14" rx="3" fill="#6b9150"/>' +
+      '<rect x="8" y="16" width="24" height="24" rx="10" fill="#8fb56b"/>' +
+      '<circle cx="15" cy="25" r="2.4" fill="#39412c"/><circle cx="25" cy="25" r="2.4" fill="#39412c"/>' +
+      '<path d="M15 32h10" stroke="#39412c" stroke-width="2" stroke-linecap="round"/>' +
+      '<path d="M17 32l1.5 3M23 32l-1.5 3" stroke="#f4f0e2" stroke-width="2" stroke-linecap="round"/>', 40, 52),
+
+    ork: svg(
+      '<rect x="14" y="42" width="8" height="18" rx="4" fill="#9a6f52"/>' +
+      '<rect x="26" y="42" width="8" height="18" rx="4" fill="#9a6f52"/>' +
+      '<rect x="8" y="14" width="32" height="32" rx="12" fill="#c07f62"/>' +
+      '<rect x="2" y="24" width="8" height="14" rx="4" fill="#a86b50"/>' +
+      '<rect x="38" y="24" width="8" height="14" rx="4" fill="#a86b50"/>' +
+      '<circle cx="18" cy="26" r="3" fill="#3d2b23"/><circle cx="30" cy="26" r="3" fill="#3d2b23"/>' +
+      '<path d="M17 36h14" stroke="#3d2b23" stroke-width="2.5" stroke-linecap="round"/>' +
+      '<path d="M19 36l-1.5 5M29 36l1.5 5" stroke="#f4f0e2" stroke-width="3" stroke-linecap="round"/>', 48, 64),
+
+    ok: svg(
+      '<rect x="0" y="3" width="20" height="2.5" rx="1" fill="#8a6f4d"/>' +
+      '<path d="M20 0l8 4.2L20 8.5z" fill="#5d5648"/>' +
+      '<path d="M0 0l5 4.2L0 8.5z" fill="#d9d0bb"/>', 28, 9),
+  };
+
+  /* ============================================================
+     3) OYUN
+     ============================================================ */
+  const k = kaplay({
+    canvas: document.getElementById("oyun"),
+    width: 720, height: 360,
+    background: [235, 240, 228],
+    letterbox: true, global: false, crisp: true,
+  });
+
+  for (const ad in SPRITELER) k.loadSprite(ad, SPRITELER[ad]);
+
+  const YER = 296;
+  const BOLGELER = [
+    { ad:"Orman",           sprite:"goblin", hp:12, hiz:34, dmg:6,  altin:8,  agac:[110,190,120] },
+    { ad:"Goblin Vadisi",   sprite:"goblin", hp:22, hiz:42, dmg:9,  altin:14, agac:[96,150,104] },
+    { ad:"Ork Vadisi",      sprite:"ork",    hp:40, hiz:48, dmg:14, altin:24, agac:[150,132,102] },
+    { ad:"Antik Harabeler", sprite:"ork",    hp:70, hiz:55, dmg:20, altin:40, agac:[138,128,160] },
+  ];
+
+  let s, oyuncu, saldiriSayaci, dogumSayaci, bittiMi = false;
+
+  // arka plan: tepeler ve zemin
+  k.add([ k.rect(760, 66), k.pos(-20, YER), k.color(206, 216, 196) ]);
+  k.add([ k.rect(760, 3),  k.pos(-20, YER), k.color(188, 200, 176) ]);
+  const tepe = [];
+  for (let i = 0; i < 7; i++) {
+    tepe.push(k.add([
+      k.rect(46, 46, { radius: 20 }),
+      k.pos(40 + i * 108, YER - 8),
+      k.anchor("bot"), k.opacity(0.5),
+      k.color(150, 175, 140),
+    ]));
+  }
+
+  function bolgeRengi() {
+    const c = BOLGELER[s.bolge].agac;
+    tepe.forEach(t => t.color = k.rgb(c[0], c[1], c[2]));
+  }
+
+  function yaz(p, metin, renk, boyut) {
+    k.add([
+      k.text(String(metin), { size: boyut || 15 }),
+      k.pos(p.x, p.y - 46), k.anchor("center"),
+      k.color(renk[0], renk[1], renk[2]),
+      k.move(k.UP, 36),
+      k.lifespan(0.6, { fade: 0.3 }),
+      "temizlenebilir",
+    ]);
+  }
+
+  function patlama(p, renk) {
+    for (let i = 0; i < 6; i++) {
+      const parca = k.add([
+        k.rect(6, 6, { radius: 3 }),
+        k.pos(p.x, p.y - 20), k.anchor("center"),
+        k.color(renk[0], renk[1], renk[2]),
+        k.opacity(0.9),
+        k.move(k.rand(0, 360), k.rand(60, 170)),
+        k.lifespan(0.4, { fade: 0.2 }),
+        "temizlenebilir",
+      ]);
+    }
+  }
+
+  function kur() {
+    k.destroyAll("temizlenebilir");
+    k.destroyAll("dusman");
+    s = { bolge:0, altin:0, hasar:4, atisHizi:1.0, maxCan:100, can:100, kill:0, hedef:10,
+          fiyatHasar:50, fiyatHiz:70, fiyatCan:40 };
+    saldiriSayaci = 0; dogumSayaci = 1.2; bittiMi = false;
+    kutu.classList.remove("acik");
+
+    oyuncu = k.add([
+      k.sprite("okcu"), k.pos(96, YER), k.anchor("bot"),
+      k.area({ scale: 0.7 }), "temizlenebilir",
+    ]);
+    oyuncu.onUpdate(() => { oyuncu.pos.y = YER + Math.sin(k.time() * 5) * 1.5; });
+
+    bolgeRengi();
+    guncelle();
+  }
+
+  function dusmanEkle() {
+    const b = BOLGELER[s.bolge];
+    const seckin = k.rand() < 0.14;
+    const carpan = seckin ? 2.6 : 1;
+
+    const d = k.add([
+      k.sprite(b.sprite),
+      k.pos(760, YER), k.anchor("bot"),
+      k.scale(seckin ? 1.25 : 1),
+      k.color(seckin ? k.rgb(226, 150, 130) : k.rgb(255, 255, 255)),
+      k.area({ scale: 0.75 }),
+      "dusman", "temizlenebilir",
+      {
+        hp: Math.round(b.hp * carpan),
+        hiz: b.hiz * (seckin ? 0.82 : 1) * k.rand(0.9, 1.15),
+        dmg: Math.round(b.dmg * carpan),
+        odul: Math.round(b.altin * carpan),
+        vurusSayaci: 0.6,
+        seckin: seckin,
+        adim: k.rand(0, 6),
+      },
+    ]);
+
+    d.onUpdate(() => {
+      if (bittiMi) return;
+      d.adim += k.dt() * 9;
+      d.pos.y = YER + Math.abs(Math.sin(d.adim)) * -3;
+      if (d.pos.x > 150) {
+        d.pos.x -= d.hiz * k.dt();
+      } else {
+        d.vurusSayaci -= k.dt();
+        if (d.vurusSayaci <= 0) {
+          d.vurusSayaci = 1.3;
+          s.can -= d.dmg;
+          yaz(oyuncu.pos, "-" + d.dmg, [212, 121, 107], 17);
+          k.shake(4); SES.hasar();
+          if (s.can <= 0) oyunBitti();
+          guncelle();
+        }
+      }
+    });
+
+    d.onCollide("ok", (ok) => {
+      k.destroy(ok);
+      d.hp -= ok.dmg;
+      yaz(d.pos, ok.dmg, [69, 63, 54]);
+      SES.vurus();
+      d.color = k.rgb(255, 255, 255);
+      d.opacity = 0.55;
+      k.wait(0.06, () => { if (d.exists()) { d.opacity = 1; d.color = d.seckin ? k.rgb(226,150,130) : k.rgb(255,255,255); } });
+      if (d.hp <= 0) {
+        s.altin += d.odul; s.kill += 1;
+        patlama(d.pos, d.seckin ? [226,150,130] : [143,181,107]);
+        yaz({ x:d.pos.x, y:d.pos.y - 14 }, "+" + d.odul, [217, 164, 65], 17);
+        SES.olum();
+        k.destroy(d);
+        guncelle();
+      }
+    });
+  }
+
+  function okAt() {
+    k.add([
+      k.sprite("ok"), k.pos(oyuncu.pos.x + 26, YER - 34), k.anchor("center"),
+      k.area(), k.move(k.RIGHT, 560),
+      k.offscreen({ destroy: true }),
+      "ok", "temizlenebilir",
+      { dmg: s.hasar },
+    ]);
+    SES.at();
+  }
+
+  k.onUpdate(() => {
+    if (bittiMi || !s) return;
+    saldiriSayaci -= k.dt();
+    if (saldiriSayaci <= 0) { saldiriSayaci = 1 / s.atisHizi; okAt(); }
+    dogumSayaci -= k.dt();
+    if (dogumSayaci <= 0) {
+      dogumSayaci = Math.max(0.7, 2.2 - s.bolge * 0.25 - s.kill * 0.012);
+      dusmanEkle();
+    }
+  });
+
+  function oyunBitti() {
+    bittiMi = true; s.can = 0;
+    yazi.textContent = BOLGELER[s.bolge].ad + " bölgesinde düştün. " + s.kill + " düşman, " + s.altin + " altın.";
+    kutu.classList.add("acik");
+  }
+
+  /* ---------- arayüz ---------- */
+  const el = (id) => document.getElementById(id);
+  function guncelle() {
+    el("d-bolge").textContent = BOLGELER[s.bolge].ad;
+    el("d-can").textContent = Math.max(0, s.can) + " / " + s.maxCan;
+    el("d-altin").textContent = s.altin;
+    el("d-hasar").textContent = s.hasar;
+    el("d-hiz").textContent = s.atisHizi.toFixed(1) + "/sn";
+    el("d-kill").textContent = s.kill + " / " + s.hedef;
+
+    el("yukselt-hasar").disabled = s.altin < s.fiyatHasar;
+    el("yukselt-hiz").disabled = s.altin < s.fiyatHiz;
+    el("yukselt-can").disabled = s.altin < s.fiyatCan;
+    el("yukselt-hasar").querySelector("small").textContent = s.fiyatHasar + " altın";
+    el("yukselt-hiz").querySelector("small").textContent = s.fiyatHiz + " altın";
+    el("yukselt-can").querySelector("small").textContent = s.fiyatCan + " altın";
+
+    const son = s.bolge >= BOLGELER.length - 1;
+    el("ilerle").disabled = s.kill < s.hedef || son;
+    el("ilerle").querySelector("small").textContent = son ? "son bölge"
+      : (s.kill >= s.hedef ? "hazır" : (s.hedef - s.kill) + " öldürme kaldı");
+  }
+
+  el("yukselt-hasar").onclick = () => { s.altin -= s.fiyatHasar; s.hasar += 2; s.fiyatHasar = Math.round(s.fiyatHasar*1.6); SES.yukselt(); guncelle(); };
+  el("yukselt-hiz").onclick   = () => { s.altin -= s.fiyatHiz; s.atisHizi = +(s.atisHizi*1.15).toFixed(2); s.fiyatHiz = Math.round(s.fiyatHiz*1.7); SES.yukselt(); guncelle(); };
+  el("yukselt-can").onclick   = () => { s.altin -= s.fiyatCan; s.maxCan += 30; s.can += 30; s.fiyatCan = Math.round(s.fiyatCan*1.5); SES.yukselt(); guncelle(); };
+  el("ilerle").onclick        = () => { s.bolge += 1; s.kill = 0; s.hedef += 5; s.can = s.maxCan; k.destroyAll("dusman"); bolgeRengi(); SES.bolge(); guncelle(); };
+  el("yeniden").onclick       = kur;
+  el("ses").onclick = () => { sesAcik = !sesAcik; el("ses").textContent = sesAcik ? "Ses açık" : "Ses kapalı"; if (sesAcik) sesBaslat(); };
+
+  k.onLoad(() => kur());
+})();
+</script>
+</body>
+</html>
